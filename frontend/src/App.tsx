@@ -11,6 +11,7 @@ import {
   type MockHealth,
   type SessionUser,
 } from "./api";
+import ProfilePanel from "./ProfilePanel";
 
 type Screen = "profile" | "jobs" | "review";
 
@@ -81,6 +82,14 @@ export default function App() {
     setMe(null);
   }
 
+  async function refreshMe() {
+    try {
+      setMe(await fetchMe());
+    } catch {
+      setMe(null);
+    }
+  }
+
   const active = SCREENS.find((s) => s.id === screen)!;
 
   return (
@@ -94,7 +103,7 @@ export default function App() {
           </p>
         </div>
         <span className="rounded-full bg-amber-100 px-3 py-1 text-sm font-medium text-amber-900">
-          Hackathon MVP · skeleton
+          Hackathon MVP · profile slice live
         </span>
       </header>
 
@@ -197,16 +206,28 @@ export default function App() {
         ))}
       </nav>
 
-      <section className="mt-4 rounded-xl border border-dashed border-slate-300 bg-white p-6 text-slate-600">
-        <h2 className="text-lg font-semibold text-slate-900">{active.label}</h2>
-        <p className="mt-1">
-          Initialization step complete: app shell, routing tabs, session and health
-          wiring are live. Next per the SRS §10 plan — {active.step}.
-        </p>
-        {!me && (
-          <p className="mt-2 text-sm">Sign in with a demo account above to start.</p>
-        )}
-      </section>
+      {screen === "profile" ? (
+        me ? (
+          <div className="mt-4">
+            <ProfilePanel
+              userId={me.user.id}
+              llmProvider={health?.llm_provider ?? null}
+              onProfileChanged={refreshMe}
+            />
+          </div>
+        ) : (
+          <section className="mt-4 rounded-xl border border-dashed border-slate-300 bg-white p-6 text-slate-600">
+            <h2 className="text-lg font-semibold text-slate-900">Profile</h2>
+            <p className="mt-1">Sign in with a demo account above to upload your resume and confirm facts.</p>
+          </section>
+        )
+      ) : (
+        <section className="mt-4 rounded-xl border border-dashed border-slate-300 bg-white p-6 text-slate-600">
+          <h2 className="text-lg font-semibold text-slate-900">{active.label}</h2>
+          <p className="mt-1">Next per the SRS §10 plan — {active.step}.</p>
+          {!me && <p className="mt-2 text-sm">Sign in with a demo account above to start.</p>}
+        </section>
+      )}
 
       <footer className="mt-8 text-sm text-slate-500">
         Tech: React + Vite + Tailwind · Python FastAPI + Pydantic · SQLite · pdfplumber ·

@@ -4,8 +4,9 @@ this aggregation pattern."""
 
 from fastapi import APIRouter
 
-from app.api import health, session
+from app.api import health, profile, session
 
 api_router = APIRouter()
 api_router.include_router(health.router)
 api_router.include_router(session.router, prefix="/session")
+api_router.include_router(profile.router, prefix="/profile")
