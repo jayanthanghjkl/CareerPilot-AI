@@ -1,0 +1,16 @@
+Asha Raman
+Chennai, India
+asha.raman@example.com | +91 90000 00000 | github.com/asha-raman
+Education
+B.E. Computer Science, Example Institute of Technology (2022-2026), CGPA 8.7
+Skills
+Python, SQL, React, HTML/CSS, Git, REST APIs
+Projects
+Built a library management app with Python and SQLite for 200+ books
+Created a personal portfolio site with React and deployed it online
+Experience
+Software Intern at ExampleSoft (Jun-Dec 2025) - built REST APIs with Python
+Teaching Assistant for Python programming lab, Example Institute (2025)
+Achievements
+Won first prize at the college hackathon 2025 (team of 4)
+Completed database course certification with distinction

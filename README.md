@@ -10,12 +10,15 @@ Spec: [`docs/CareerPilot-AI-SRS-v1.0.pdf`](docs/CareerPilot-AI-SRS-v1.0.pdf) (v1
 
 ## Status: initialization complete
 
-The runnable skeleton is in place (SRS §10, Hour 0–1): backend API + database,
-mock careers app, frontend shell, demo sessions, LLM provider interface with a
-mock implementation, and the job poller import/dedupe path. Feature endpoints
-(profile extraction, matching, resume generation/approval) land next in plan
-order — see [`docs/INITIALIZATION.md`](docs/INITIALIZATION.md) for exactly what
-is real vs. stubbed.
+The runnable skeleton (SRS §10, Hour 0–1) plus the **profile slice**
+(Hour 1–2) are in place: backend API + database, mock careers app, frontend
+shell, demo sessions, LLM provider interface with a mock implementation, the
+job poller import/dedupe path, and the full profile flow — consent-gated PDF
+upload → unconfirmed fact extraction → correct/delete/add → confirm with
+version bumps (FR-01–FR-03). Try it with [`docs/sample-resume.pdf`](docs/sample-resume.pdf).
+Matching, resume generation/validation, and approval-locked PDF land next in
+plan order — see [`docs/INITIALIZATION.md`](docs/INITIALIZATION.md) for exactly
+what is real vs. stubbed.
 
 | Service | Port | Purpose |
 |---|---|---|
@@ -53,7 +56,7 @@ Sign in as **Demo Candidate 1** or **Demo Candidate 2** (`demo1@careerpilot.loca
 ## Tests
 
 ```bash
-cd backend && .venv/bin/python -m pytest -q    # API, schema, feeds, poller dedupe
+cd backend && .venv/bin/python -m pytest -q    # API, schema, feeds, poller dedupe, profile flow (30 tests)
 cd mock-careers && .venv/bin/python -m pytest -q
 cd frontend && npm run build                    # typecheck + production build
 ```
