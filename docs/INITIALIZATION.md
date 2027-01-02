@@ -7,7 +7,7 @@ SRS: `docs/CareerPilot-AI-SRS-v1.0.pdf` (v1.0, 31 Dec 2026).
 | Piece | Where | Notes |
 |---|---|---|
 | Backend app | `backend/app/main.py` | FastAPI app factory; lifespan starts the poller when `POLLER_ENABLED=true`. |
-| Config | `backend/app/config.py` + `.env.example` | Env-driven; secrets only from env. Defaults need zero setup. |
+| Config | `backend/app/config.py` + `.env.example` | Env-driven; secrets only from env. Backend auto-loads a local `.env` (repo root or `backend/.env`, or `$ENV_FILE`); real env wins, blanks fall back to defaults. Copy `.env.example` to get started — never commit `.env`. |
 | Database | `backend/app/models.py`, `db.py` | SQLite/SQLAlchemy; all §8 tables; state survives restarts (NFR-05). |
 | Health + demo session | `GET /api/health`, `POST /api/session`, `/me`, `/logout`, `/demo-users` | Two seeded demo accounts, hashed HttpOnly cookie tokens, server-side ownership on every private route (NFR-01). |
 | Profile flow (FR-01–FR-03, FR-16) | `api/profile.py`, `services/profile.py` | Consent + size/magic checks, pdfplumber extraction, facts start unconfirmed, correct/delete/add/confirm transaction, version bumps only on change-after-confirmation, private storage, delete profile. |

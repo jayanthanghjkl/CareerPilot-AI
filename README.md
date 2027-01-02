@@ -39,7 +39,7 @@ evaluation, measured timings, backup video). Details:
 Prereqs: Python 3.11+, Node 18+.
 
 ```bash
-cp .env.example .env   # defaults run with zero config (mock LLM, SQLite)
+cp .env.example .env   # example config — backend auto-loads it (or backend/.env); mock LLM, SQLite, poller on
 
 # 1) Backend
 cd backend
@@ -58,6 +58,10 @@ npm run dev
 ```
 
 Open http://localhost:5173 — health cards should show backend + mock app green.
+The backend loads the root `.env` (or `backend/.env`) automatically — real
+environment variables override file values, and blank values fall back to
+defaults. `POLLER_ENABLED=true` in `.env.example` starts background job
+polling when the backend starts.
 Sign in as **Demo Candidate 1** or **Demo Candidate 2** (`demo1@careerpilot.local`
 / `demo2@careerpilot.local`, no passwords in the MVP).
 
