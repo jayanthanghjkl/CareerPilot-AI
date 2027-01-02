@@ -118,3 +118,104 @@ class ConfirmProfileRequest(BaseModel):
 class DeleteProfileResponse(BaseModel):
     ok: bool = True
     deleted_files: int = 0
+
+
+# --- Jobs & matches (FR-04–FR-08) ---
+
+
+class JobOut(BaseModel):
+    id: int
+    source: str
+    source_job_id: str
+    title: str
+    company: str
+    location: str
+    description: str
+    application_url: str
+    is_mock: bool
+    required_skills: list[str] = Field(default_factory=list)
+    preferred_skills: list[str] = Field(default_factory=list)
+    experience: str | None = None
+    discovered_at: datetime | None = None
+
+
+class DraftSummaryOut(BaseModel):
+    id: int
+    status: str
+
+
+class MatchOut(BaseModel):
+    id: int
+    job_id: int
+    profile_version: int
+    matched: list[str] = Field(default_factory=list)
+    missing: list[str] = Field(default_factory=list)
+    uncertain: list[str] = Field(default_factory=list)
+    eligibility: str
+    explanation: str
+    job: JobOut
+    latest_draft: DraftSummaryOut | None = None
+
+
+class PollSummaryOut(BaseModel):
+    source: str
+    fetched: int = 0
+    imported: int = 0
+    duplicates: int = 0
+    changed: int = 0
+    matched: int = 0
+    errors: list[str] = Field(default_factory=list)
+
+
+class RefreshJobsResponse(BaseModel):
+    summaries: list[PollSummaryOut] = Field(default_factory=list)
+
+
+# --- Resume drafts (FR-09–FR-15) ---
+
+
+class ClaimOut(BaseModel):
+    id: int
+    claim_text: str
+    source_fact_ids: list[int] = Field(default_factory=list)
+    validation_status: str
+    reason: str | None = None
+    cited_facts: list[FactOut] = Field(default_factory=list)
+
+
+class ResumeDraftOut(BaseModel):
+    id: int
+    user_id: int
+    job_id: int
+    profile_version: int
+    job_content_hash: str
+    pdf_hash: str | None = None
+    status: str
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class ResumeDetailOut(ResumeDraftOut):
+    job_title: str = ""
+    job_company: str = ""
+    eligibility: str | None = None
+    text_preview: str = ""
+    claims: list[ClaimOut] = Field(default_factory=list)
+    available_facts: list[FactOut] = Field(default_factory=list)
+
+
+class EditClaimRequest(BaseModel):
+    claim_text: str = Field(min_length=1, max_length=2000)
+    source_fact_ids: list[int] | None = None
+
+    @field_validator("claim_text")
+    @classmethod
+    def _strip_claim(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("claim_text must not be empty")
+        return cleaned
+
+
+class ApproveRequest(BaseModel):
+    pdf_hash: str = Field(min_length=1, max_length=128)

@@ -132,3 +132,143 @@ export async function deleteProfile(): Promise<{ ok: boolean; deleted_files: num
   const res = await fetch("/api/profile", { method: "DELETE", credentials: "include" });
   return jsonOrThrow(res);
 }
+
+// --- Jobs & matches (FR-04–FR-08) ---
+
+export interface Job {
+  id: number;
+  source: string;
+  source_job_id: string;
+  title: string;
+  company: string;
+  location: string;
+  description: string;
+  application_url: string;
+  is_mock: boolean;
+  required_skills: string[];
+  preferred_skills: string[];
+  experience: string | null;
+  discovered_at: string | null;
+}
+
+export interface Match {
+  id: number;
+  job_id: number;
+  profile_version: number;
+  matched: string[];
+  missing: string[];
+  uncertain: string[];
+  eligibility: "likely_eligible" | "not_eligible" | "uncertain" | string;
+  explanation: string;
+  job: Job;
+  latest_draft: { id: number; status: string } | null;
+}
+
+export interface PollSummary {
+  source: string;
+  fetched: number;
+  imported: number;
+  duplicates: number;
+  changed: number;
+  matched: number;
+  errors: string[];
+}
+
+export const fetchMatches = () => getJson<Match[]>("/api/matches");
+export const fetchJobs = () => getJson<Job[]>("/api/jobs");
+
+export async function refreshJobs(): Promise<PollSummary[]> {
+  const res = await fetch("/api/jobs/refresh", { method: "POST", credentials: "include" });
+  const body = await jsonOrThrow<{ summaries: PollSummary[] }>(res);
+  return body.summaries;
+}
+
+export async function publishMockJob(payload: {
+  title: string;
+  company: string;
+  location: string;
+  description: string;
+  required_skills: string[];
+  preferred_skills: string[];
+}): Promise<void> {
+  const res = await fetch("/mock-careers/jobs", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw new Error(`Publishing the test job failed (${res.status})`);
+}
+
+// --- Resume drafts (FR-09–FR-15) ---
+
+export interface Claim {
+  id: number;
+  claim_text: string;
+  source_fact_ids: number[];
+  validation_status: string;
+  reason: string | null;
+  cited_facts: Fact[];
+}
+
+export interface ResumeDetail {
+  id: number;
+  user_id: number;
+  job_id: number;
+  profile_version: number;
+  job_content_hash: string;
+  pdf_hash: string | null;
+  status: string;
+  created_at: string | null;
+  updated_at: string | null;
+  job_title: string;
+  job_company: string;
+  eligibility: string | null;
+  text_preview: string;
+  claims: Claim[];
+  available_facts: Fact[];
+}
+
+export const fetchResumes = () => getJson<ResumeDetail[]>("/api/resumes");
+export const fetchResume = (draftId: number) => getJson<ResumeDetail>(`/api/resumes/${draftId}`);
+
+export async function generateResume(matchId: number): Promise<ResumeDetail> {
+  const res = await fetch(`/api/matches/${matchId}/generate`, {
+    method: "POST",
+    credentials: "include",
+  });
+  return jsonOrThrow<ResumeDetail>(res);
+}
+
+export async function editClaim(
+  draftId: number,
+  claimId: number,
+  payload: { claim_text: string; source_fact_ids: number[] },
+): Promise<ResumeDetail> {
+  const res = await fetch(`/api/resumes/${draftId}/claims/${claimId}`, {
+    method: "PATCH",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  return jsonOrThrow<ResumeDetail>(res);
+}
+
+export async function approveResume(draftId: number, pdfHash: string): Promise<ResumeDetail> {
+  const res = await fetch(`/api/resumes/${draftId}/approve`, {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pdf_hash: pdfHash }),
+  });
+  return jsonOrThrow<ResumeDetail>(res);
+}
+
+export async function rejectResume(draftId: number): Promise<ResumeDetail> {
+  const res = await fetch(`/api/resumes/${draftId}/reject`, {
+    method: "POST",
+    credentials: "include",
+  });
+  return jsonOrThrow<ResumeDetail>(res);
+}
+
+export const resumeDownloadUrl = (draftId: number) => `/api/resumes/${draftId}/download`;

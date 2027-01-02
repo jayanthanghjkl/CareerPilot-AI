@@ -26,6 +26,7 @@ from app.config import Settings
 from app.llm.base import LLMProvider
 from app.models import CandidateFact, CandidateProfile, ResumeDraft, User, utcnow
 from app.schemas import ConfirmProfileRequest
+from app.services.staleness import mark_drafts_stale_for_profile
 from app.storage import private_path_for
 
 log = logging.getLogger("careerpilot.profile")
@@ -167,6 +168,7 @@ def apply_upload(
     profile.confirmed = False
     if was_confirmed:
         profile.profile_version += 1
+        mark_drafts_stale_for_profile(session, user.id)  # FR-15
     if user.consent_at is None:
         user.consent_at = utcnow()
     session.commit()
@@ -230,6 +232,7 @@ def confirm_profile(
 
     if was_confirmed and changed:
         profile.profile_version += 1
+        mark_drafts_stale_for_profile(session, user.id)  # FR-15
     profile.updated_at = utcnow()
     session.commit()
     return profile, list_facts(session, profile)

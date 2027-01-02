@@ -19,6 +19,7 @@ from app.schemas import (
     UploadProfileResponse,
 )
 from app.security import get_current_user
+from app.services import matching
 from app.services import profile as profile_service
 
 router = APIRouter(tags=["profile"])
@@ -98,11 +99,15 @@ async def upload_resume(
 @router.put("/confirm", response_model=ProfileOut)
 def confirm_profile(
     payload: ConfirmProfileRequest,
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> ProfileOut:
     try:
         profile, facts = profile_service.confirm_profile(db, user, payload)
+        if profile.confirmed:
+            # FR-07: rematch stored jobs against the newly confirmed profile.
+            matching.match_all_jobs_for_user(db, user, request.app.state.llm_provider)
     except profile_service.FactNotFoundError as exc:
         db.rollback()
         raise HTTPException(status.HTTP_404_NOT_FOUND, str(exc)) from exc

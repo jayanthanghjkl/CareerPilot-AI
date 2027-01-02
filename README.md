@@ -8,21 +8,29 @@ Flow: upload resume → confirm facts → poller finds job → automatic match �
 
 Spec: [`docs/CareerPilot-AI-SRS-v1.0.pdf`](docs/CareerPilot-AI-SRS-v1.0.pdf) (v1.0, 31 Dec 2026 — hackathon MVP, team of 2, 7 hours)
 
-## Status: initialization complete
+## Status: full MVP flow implemented ✅
 
-The runnable skeleton (SRS §10, Hour 0–1) plus the **profile slice**
-(Hour 1–2) are in place: backend API + database, mock careers app, frontend
-shell, demo sessions, LLM provider interface with a mock implementation, the
-job poller import/dedupe path, and the full profile flow — consent-gated PDF
-upload → unconfirmed fact extraction → correct/delete/add → confirm with
-version bumps (FR-01–FR-03). Try it with [`docs/sample-resume.pdf`](docs/sample-resume.pdf).
-Matching, resume generation/validation, and approval-locked PDF land next in
-plan order — see [`docs/INITIALIZATION.md`](docs/INITIALIZATION.md) for exactly
-what is real vs. stubbed.
+Every Must-have in the SRS is built and tested end-to-end (FR-01–FR-15,
+plus FR-16): consent-gated PDF upload → unconfirmed fact extraction →
+correct/confirm → background poller imports jobs from the mock careers page
+(and Greenhouse when boards are configured) → automatic rule-based matching
+with matched/missing/uncertain explanations → evidence-backed resume draft
+where every bullet cites confirmed facts → code-first validation that blocks
+unsupported claims with reasons → review/edit/revalidate → approve the exact
+PDF hash → protected download. The full demo path (publish test job → matched
+→ blocked-claim edit → approve → download) is covered by 55 backend tests and
+was verified live through the preview. Try it with
+[`docs/sample-resume.pdf`](docs/sample-resume.pdf) and a demo sign-in.
+
+Still needs human inputs (not code): a real LLM provider + key in `.env`
+(the mock provider runs everything locally until then), Greenhouse board
+slugs in `GREENHOUSE_BOARDS`, and the SRS demo-day items (labelled matching
+evaluation, measured timings, backup video). Details:
+[`docs/INITIALIZATION.md`](docs/INITIALIZATION.md).
 
 | Service | Port | Purpose |
 |---|---|---|
-| Backend (FastAPI) | 8000 | API, SQLite, poller, (later) resume generation |
+| Backend (FastAPI) | 8000 | API, SQLite, background poller, matching, resume generation/approval |
 | Mock careers (FastAPI) | 8001 | Separate test-job source the poller genuinely polls (FR-04) |
 | Frontend (Vite + React) | 5173 | Profile / Jobs & matches / Resume review screens |
 
@@ -56,7 +64,7 @@ Sign in as **Demo Candidate 1** or **Demo Candidate 2** (`demo1@careerpilot.loca
 ## Tests
 
 ```bash
-cd backend && .venv/bin/python -m pytest -q    # API, schema, feeds, poller dedupe, profile flow (30 tests)
+cd backend && .venv/bin/python -m pytest -q    # API, schema, feeds, poller, profile, matching, resumes (55 tests)
 cd mock-careers && .venv/bin/python -m pytest -q
 cd frontend && npm run build                    # typecheck + production build
 ```
@@ -70,7 +78,7 @@ Highlights:
   once it is wired in `backend/app/llm/factory.py` (one provider only, SRS §6).
 - `GREENHOUSE_BOARDS=slug1,slug2` enables the real Greenhouse feed (FR-05);
   empty = mock source only.
-- `POLLER_ENABLED=true` starts the background polling loop (mock ≈ every 15 s).
+- `POLLER_ENABLED=true` starts the background polling loop on backend startup (mock ≈ every 15 s; Greenhouse throttled to `REAL_FEED_INTERVAL_SECONDS`).
 - `DATABASE_URL` / `DATA_DIR` override the default SQLite DB at `data/careerpilot.db`.
   Uploads/PDFs live under `data/private/<user_id>/` and are never public (NFR-02).
 
