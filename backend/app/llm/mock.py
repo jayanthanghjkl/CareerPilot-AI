@@ -8,9 +8,10 @@ exactly why its output is safe to show as *unconfirmed* facts for the
 candidate to correct (FR-02/FR-03). When the real provider is wired in
 ``factory.py``, only this class changes; the interface stays the contract.
 
-Extraction/generation never approves anything: ``check_bullet_meaning``
-always blocks (doubt means block, §7.2), and the mock draft bullet carries
-no supporting fact IDs, so code validation steps 1–4 would block it too.
+Job-skill extraction and bullet generation are likewise local heuristics
+over the supplied text/facts only. The semantic check is verbatim-only:
+paraphrases are blocked (doubt means block, §7.2) until a real provider
+is wired in.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from app.llm.schemas import (
     ResumeBulletOutput,
     ResumeDraftOutput,
 )
+from app.skill_aliases import _ALIAS_PATTERNS, _LOOKUP, find_known_skills, normalize_skills
 
 _NOT_WIRED = "Mock provider: no real LLM configured (set LLM_PROVIDER + key in .env)."
 
@@ -162,6 +164,124 @@ def heuristic_extract_facts(resume_text: str) -> list[ExtractedFact]:
     return facts
 
 
+_PREFERRED_MARKERS = ("preferred", "nice to have", "bonus", "good to have", "advantageous", "plus:")
+_REQUIRED_MARKERS = (
+    "required", "requirements", "must have", "must-have", "qualifications",
+    "essential", "you'll need", "you will need", "looking for", "skills:",
+)
+_STOPWORDS = {
+    "the", "and", "with", "for", "was", "were", "are", "our", "you", "your",
+    "this", "that", "from", "into", "over", "under", "built", "used", "using",
+}
+
+
+def heuristic_extract_job_skills(job_text: str) -> JobSkillExtractionOutput:
+    """Known-skill scan with required/preferred context markers."""
+    occurrences: dict[str, list[int]] = {}
+    for alias, pattern in _ALIAS_PATTERNS:
+        canonical = _LOOKUP[alias]
+        for match in pattern.finditer(job_text):
+            occurrences.setdefault(canonical, []).append(match.start())
+
+    required: list[str] = []
+    preferred: list[str] = []
+    lower_text = job_text.lower()
+    for canonical, starts in occurrences.items():
+        seen_required = False
+        seen_preferred = False
+        for start in starts:
+            window_start = max(lower_text.rfind("\n", 0, start), lower_text.rfind(". ", 0, start) + 1)
+            prefix = lower_text[window_start:start]
+            pref_at = max((prefix.rfind(m) for m in _PREFERRED_MARKERS), default=-1)
+            req_at = max((prefix.rfind(m) for m in _REQUIRED_MARKERS), default=-1)
+            if pref_at > req_at and pref_at >= 0:
+                seen_preferred = True
+            elif req_at >= 0:
+                seen_required = True
+        if seen_required or not seen_preferred:
+            # Neutral mentions ("work with Python") are treated as required —
+            # this is a heuristic stand-in until a real provider is wired in.
+            required.append(canonical)
+        else:
+            preferred.append(canonical)
+
+    experience: str | None = None
+    range_match = re.search(r"(\d+)\s*[-\u2013]\s*(\d+)\s*years?", job_text, re.IGNORECASE)
+    single_match = re.search(r"(\d+)\s*(\+)?\s*years?", job_text, re.IGNORECASE)
+    if range_match:
+        experience = f"{range_match.group(1)}-{range_match.group(2)} years"
+    elif single_match:
+        experience = f"{single_match.group(1)}+ years" if single_match.group(2) else f"{single_match.group(1)} years"
+    elif re.search(r"fresher|entry[- ]level|graduate", job_text, re.IGNORECASE):
+        experience = "0-1 years"
+
+    unclear: list[str] = []
+    if not required and not preferred:
+        unclear.append("No recognizable required skills were found in the job text")
+    elif "years of experience" in lower_text and experience is None:
+        unclear.append("Job mentions years of experience without a clear range")
+
+    return JobSkillExtractionOutput(
+        required_skills=normalize_skills(required),
+        preferred_skills=normalize_skills(preferred),
+        experience=experience,
+        unclear_requirements=unclear,
+    )
+
+
+def heuristic_generate_bullets(job_text: str, confirmed_facts: list[dict]) -> ResumeDraftOutput:
+    """Verbatim fact wording, ranked by overlap with the job — invents nothing."""
+    job_skills = {
+        skill.lower()
+        for skill in (
+            heuristic_extract_job_skills(job_text).required_skills
+            + heuristic_extract_job_skills(job_text).preferred_skills
+        )
+    }
+    job_lower = job_text.lower()
+    priority = {"project": 0, "experience": 1, "achievement": 2}
+
+    scored: list[tuple[int, int, int, dict]] = []
+    for index, fact in enumerate(confirmed_facts):
+        if fact.get("confirmed") is False:
+            continue
+        fact_type = str(fact.get("fact_type", ""))
+        if fact_type not in priority:
+            continue
+        content = str(fact.get("content", "")).strip()
+        if not content:
+            continue
+        overlap = len({s.lower() for s in find_known_skills(content)} & job_skills)
+        keywords = {
+            token
+            for token in re.findall(r"[a-z][a-z0-9+#.]*", content.lower())
+            if len(token) > 2 and token not in _STOPWORDS
+        }
+        keyword_overlap = sum(1 for token in keywords if token in job_lower)
+        score = overlap * 3 + keyword_overlap
+        scored.append((-score, priority[fact_type], index, fact))
+
+    scored.sort(key=lambda item: item[:3])
+    chosen: list[dict] = [fact for neg_score, *_rest, fact in [(s[0], s[3]) for s in scored] if neg_score < 0][:5]
+    if len(chosen) < 2:
+        for _neg, _pri, _idx, fact in scored:
+            if fact not in chosen:
+                chosen.append(fact)
+            if len(chosen) >= 2:
+                break
+
+    bullets = []
+    for fact in chosen:
+        fact_id = fact.get("id")
+        bullets.append(
+            ResumeBulletOutput(
+                claim_text=str(fact["content"]).strip(),
+                source_fact_ids=[int(fact_id)] if fact_id is not None else [],
+            )
+        )
+    return ResumeDraftOutput(bullets=bullets)
+
+
 class MockLLMProvider:
     name = "mock"
 
@@ -169,20 +289,30 @@ class MockLLMProvider:
         return FactExtractionOutput(facts=heuristic_extract_facts(resume_text))
 
     def extract_job_skills(self, job_text: str) -> JobSkillExtractionOutput:
-        return JobSkillExtractionOutput(unclear_requirements=[_NOT_WIRED])
+        return heuristic_extract_job_skills(job_text)
 
     def generate_resume_bullets(
         self, *, job_text: str, confirmed_facts: list[dict]
     ) -> ResumeDraftOutput:
-        return ResumeDraftOutput(
-            bullets=[ResumeBulletOutput(claim_text=_NOT_WIRED, source_fact_ids=[])]
-        )
+        return heuristic_generate_bullets(job_text, confirmed_facts)
 
     def check_bullet_meaning(
         self, *, claim_text: str, cited_fact_contents: list[str]
     ) -> BulletMeaningCheckOutput:
-        # Doubt means block (§7.2) — the mock never approves a claim.
+        # Verbatim-only semantic check for the mock: paraphrases are blocked
+        # (doubt means block, §7.2). A real provider replaces this in the
+        # Hour 3-4 step; generated mock bullets use verbatim fact wording.
+        claim_norm = " ".join(claim_text.strip().rstrip(".").lower().split())
+        cited_norm = " ".join(" ".join(facts.split()).lower() for facts in cited_fact_contents)
+        if claim_norm and claim_norm in cited_norm:
+            return BulletMeaningCheckOutput(
+                supported=True,
+                reason="Mock checker: claim wording appears verbatim in cited facts.",
+            )
         return BulletMeaningCheckOutput(
             supported=False,
-            reason="Mock LLM cannot verify meaning; configure a real provider.",
+            reason=(
+                "Mock semantic check requires verbatim wording from the cited "
+                "facts (doubt means block); configure a real LLM provider."
+            ),
         )

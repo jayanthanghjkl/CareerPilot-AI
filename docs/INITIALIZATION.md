@@ -1,62 +1,59 @@
-# Initialization — what was set up, what is stubbed, what is next
+# Status — implemented vs. remaining
 
-SRS: `docs/CareerPilot-AI-SRS-v1.0.pdf` (v1.0, 31 Dec 2026). This step is the
-Hour 0–1 slice of the §10 plan: *API contract, database, UI shell, mock careers
-app — both run locally.*
+SRS: `docs/CareerPilot-AI-SRS-v1.0.pdf` (v1.0, 31 Dec 2026).
 
-**Update (next-step slice):** the profile flow is now implemented —
-upload → extract unconfirmed facts → correct/delete/add → confirm, with
-version bumps after confirmation (FR-01–FR-03, FR-16). See the Profile row
-below; matching is next.
-
-## Initialized and working
+## Implemented and verified (SRS §10 Hours 0–5)
 
 | Piece | Where | Notes |
 |---|---|---|
-| Backend app | `backend/app/main.py` | FastAPI app factory `create_app(settings, llm_provider)` — tests inject a temp DB. CORS for the Vite origin. |
-| Config | `backend/app/config.py` + `.env.example` | All env-driven; secrets only from env. Defaults need zero setup. |
-| Database | `backend/app/models.py`, `db.py` | SQLite via SQLAlchemy; **all §8 tables** created at startup (`users`, `sessions`, `candidate_profiles`, `candidate_facts`, `jobs`, `job_matches`, `resume_drafts`, `resume_claims`, `approvals`). State survives restarts (NFR-05). |
-| Health | `GET /api/health` | Reports status, LLM provider name, DB ok, seeded demo-user count. |
-| Demo session | `POST /api/session`, `GET /api/session/me`, `POST /api/session/logout`, `GET /api/session/demo-users` | Two seeded accounts (`demo1@` / `demo2@careerpilot.local`), no passwords in the MVP. HttpOnly cookie; tokens hashed at rest; server-side current-user check on every private route (NFR-01). |
-| LLM interface | `backend/app/llm/` | `LLMProvider` protocol + structured-output Pydantic schemas (`extract_facts`, `extract_job_skills`, `generate_resume_bullets`, `check_bullet_meaning`). The **mock** provider now does deterministic local heuristic extraction (verbatim section lines, skills split individually, contacts skipped — invents nothing) and *never* vouches for a claim (doubt = block, §7.2). Real provider plugs in via `factory.py`. |
-| Skill aliases | `backend/app/skill_aliases.py` | Small alias list (`JS` → `JavaScript`) per §7.1. |
-| Job feeds | `backend/app/feeds/` | Greenhouse client + normaliser (FR-05) and mock-careers client (FR-04); SHA-256 content hash (§7.3) and canonical-URL dedupe helpers. |
-| Poller + import | `backend/app/poller.py`, `services/jobs.py` | Fetch → normalise → dedupe-import is real and unit-tested (AT-04 shape: same job twice → one row). The loop starts only with `POLLER_ENABLED=true`. |
-| Mock careers app | `mock-careers/main.py` | Separate FastAPI app: `GET /health`, `GET /jobs`, `POST /jobs` (201, duplicate id → 409). Seed job labelled test data (NFR-07). |
-| Frontend shell | `frontend/` | Vite + React + TS + Tailwind. Live health cards, demo sign-in, and the three SRS screens as tabs — **Profile is fully functional** (consent + upload, fact editor with type/confirmed/delete/add, save-vs-confirm, delete-profile, sample-resume download); Jobs & matches and Resume review are placeholders for their slices. Vite proxies `/api`→8000 and `/mock-careers`→8001 so the browser only uses relative URLs. |
-| Private storage | `backend/app/storage.py`, `services/profile.py` | Uploaded resumes stored under `data/private/<user_id>/` with traversal guard (NFR-02); replaced on re-upload, removed on profile delete. Never served at a public URL. |
-| Profile flow | `backend/app/api/profile.py`, `services/profile.py` | `POST /api/profile/upload` (consent required, size + `%PDF-` magic checks, pdfplumber text — scanned PDFs rejected), `GET /api/profile`, `PUT /api/profile/confirm` (correct/delete/add + confirm in one transaction; version bumps only on change-after-confirmation), `DELETE /api/profile` (facts + matches/drafts/files). Extraction failures retry once (NFR-05); resume text is never logged (NFR-04). A sample resume lives at `docs/sample-resume.pdf` (source: `.txt`). |
+| Backend app | `backend/app/main.py` | FastAPI app factory; lifespan starts the poller when `POLLER_ENABLED=true`. |
+| Config | `backend/app/config.py` + `.env.example` | Env-driven; secrets only from env. Backend auto-loads a local `.env` (repo root or `backend/.env`, or `$ENV_FILE`); real env wins, blanks fall back to defaults. Copy `.env.example` to get started — never commit `.env`. |
+| Database | `backend/app/models.py`, `db.py` | SQLite/SQLAlchemy; all §8 tables; state survives restarts (NFR-05). |
+| Health + demo session | `GET /api/health`, `POST /api/session`, `/me`, `/logout`, `/demo-users` | Two seeded demo accounts, hashed HttpOnly cookie tokens, server-side ownership on every private route (NFR-01). |
+| Profile flow (FR-01–FR-03, FR-16) | `api/profile.py`, `services/profile.py` | Consent + size/magic checks, pdfplumber extraction, facts start unconfirmed, correct/delete/add/confirm transaction, version bumps only on change-after-confirmation, private storage, delete profile. |
+| Job feeds + poller (FR-04–FR-06) | `feeds/`, `poller.py`, `services/jobs.py` | Mock careers polled over HTTP (~15s); Greenhouse client normalised + deduped (source/id, then canonical URL, then content-hash update on change); import/match in the background loop. |
+| Matching (FR-07/FR-08) | `services/matching.py`, `api/jobs.py` | One provider extraction per job (persisted), alias normalisation, confirmed-fact candidate skills, matched/missing/uncertain + eligibility (§7.1), coverage as a count, rematch on confirm/import; lazy ensure on read as a safety net. |
+| Evidence validation (§7.2) | `services/validation.py` | Code steps 1–4 (ownership/confirmed, numbers, skills, inflated verbs) always run first; LLM meaning check last and block-only, doubt = block. |
+| Resume generation + PDF (FR-09–FR-12) | `services/resumes.py`, `services/pdf.py` | Bullets cite fact IDs; unsupported bullets are kept visible with reasons but excluded from the PDF; PDF built by ReportLab only from validated bullets + confirmed facts; too few supported → `VALIDATION_FAILED`, provider/PDF errors → `FAILED`. |
+| Approval lock (FR-13–FR-15) | `services/resumes.py`, `api/resumes.py` | Approve = one transaction re-checking owner/state/profile-version/job-hash/file-hash against the shown `pdf_hash`, conditional `WAITING_APPROVAL`-only update; repeat approve is idempotent (one approval row). Reject stays locked. Profile/job changes mark unrejected drafts `STALE`. Owner-only download of the finalized file. |
+| LLM interface | `backend/app/llm/` | `LLMProvider` protocol + structured schemas. **Mock provider** does deterministic local heuristics for fact extraction, job-skill extraction, verbatim-fact bullet generation, and a verbatim-only meaning check — invents nothing, calls no external service. Provider failures retry once (NFR-05). |
+| Mock careers app | `mock-careers/main.py` | Separate FastAPI app `GET/POST /jobs`, labelled test data (NFR-07). |
+| Frontend | `frontend/` | All three screens functional: Profile (consent/upload/fact editor/delete), Jobs & matches (poll button, publish-test-job form, eligibility/coverage/chips, generate), Resume review (resume text preview, per-bullet evidence + edit/revalidate, approve/reject/download with hash display). Vite proxies keep browser calls relative. |
+| Sample data | `docs/sample-resume.pdf` (+ `.txt` source) | Demo resume; also downloadable in-app at `/sample-resume.pdf`. |
 
-## Deliberately stubbed (next steps, in §10 order)
+### Acceptance tests (SRS §11)
 
-1. **Real LLM provider** — implement one provider in `backend/app/llm/factory.py`
-   against the schemas in `llm/schemas.py`, key from `.env`. Retry-once on
-   invalid output (NFR-05). The mock stays as the no-key fallback for tests.
-2. **Matcher** (FR-07/FR-08) — skill extraction per new job, alias
-   normalisation, matched/missing/uncertain + eligibility (§7.1). Coverage is
-   shown as a count (“2 of 3 required”), never a hire probability.
-3. **Resume generation + validation** (FR-09–FR-12, AT-05) — code checks 1–4
-   of §7.2 first, LLM meaning check last and never overriding.
-4. **Approval-locked PDF** (FR-13/FR-14, AT-06–AT-11) — ReportLab, single
-   transaction approve with the shown `pdf_hash`, owner-only download.
-5. **Greenhouse boards** — set `GREENHOUSE_BOARDS` to real fresher-role board
-   slugs; at MVP scale a one-time import is an accepted cut (§10) if polling
-   the real feed runs late. The mock source is the demo-critical path.
+Covered by automated tests: AT-01 (valid/invalid/oversized/scanned/consent),
+AT-02 (unconfirmed → confirmed), AT-03 (poll → imported + matched, no manual
+step), AT-04 (same job twice → one row), AT-05 (unsupported edit blocked with
+reason), AT-06 (download before approval denied), AT-07 (approve → download,
+hash matches), AT-08 (reject stays locked), AT-09 (profile/job change → stale,
+approval refused), AT-10 (approve twice → one approval), AT-11 (second user
+denied on every resume operation), AT-12 (SQLite state persists).
 
-## Decisions taken at init (defaults from the SRS where it was silent)
+## Remaining — needs human inputs, not more skeleton code
 
-- **LLM:** mock-first. Nothing real is called until a provider + key are set.
-- **Real feed:** Greenhouse (no auth, per-company). Boards are config, empty
-  until slugs are chosen — the app runs fine on the mock source alone.
-- **Demo auth:** seeded emails, no passwords; sign-in restricted to the two
-  seeded accounts (403 otherwise). Real auth is Phase 1 (§15).
-- **Layout:** monorepo — `backend/`, `frontend/`, `mock-careers/`, `docs/`.
-  Three processes in dev (8000 / 8001 / 5173), no Docker (SRS: SQLite, no setup).
+1. **Real LLM provider + key** — choose one provider, implement it in
+   `backend/app/llm/factory.py` against `llm/schemas.py`, put the key in
+   `.env` (never in chat/git). Until then the mock provider (local
+   heuristics) runs the whole flow.
+2. **Greenhouse board slugs** — set `GREENHOUSE_BOARDS` to chosen company
+   boards with fresher roles in the target location; the client/poller path
+   is ready. Empty = mock source only (the demo-critical path).
+3. **Demo-day items from the SRS plan:** hand-labelled matching evaluation
+   (10–15 pairs, §11), measured timings (job discovery ≤30s, draft ≤60s —
+   NFR-06), a few fresher user interviews (§1 assumptions), and the backup
+   demo video (§10 Hour 6–7). These are process/measurement tasks, not code.
 
 ## Verify
 
 ```bash
-cd backend && python -m pytest -q        # health/session/schema/feed/poller/profile tests (30)
-cd ../mock-careers && python -m pytest -q
-cd ../frontend && npm run build           # typecheck + production build
+cd backend && .venv/bin/python -m pytest -q   # 55 tests
+cd ../mock-careers && .venv/bin/python -m pytest -q   # 2 tests
+cd ../frontend && npm run build
 ```
+
+Live demo (Arena preview, all three services running, poller enabled):
+publish a test job from the Jobs tab → it appears matched within ~15s →
+generate → try editing a bullet to claim leadership (blocked) → approve →
+download the locked PDF.

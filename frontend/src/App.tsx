@@ -12,13 +12,15 @@ import {
   type SessionUser,
 } from "./api";
 import ProfilePanel from "./ProfilePanel";
+import JobsPanel from "./JobsPanel";
+import ReviewPanel from "./ReviewPanel";
 
 type Screen = "profile" | "jobs" | "review";
 
 const SCREENS: { id: Screen; label: string; step: string }[] = [
   { id: "profile", label: "Profile", step: "Hour 1–2: resume upload, fact extraction & confirmation (FR-01–FR-03)" },
-  { id: "jobs", label: "Jobs & matches", step: "Hour 2–3: poller import + rule-based matching explanations (FR-04–FR-08)" },
-  { id: "review", label: "Resume review", step: "Hour 3–5: evidence-backed draft, claim validation, approval-locked PDF (FR-09–FR-15)" },
+  { id: "jobs", label: "Jobs & matches", step: "poller import + rule-based matching explanations (FR-04–FR-08)" },
+  { id: "review", label: "Resume review", step: "evidence-backed draft, claim validation, approval-locked PDF (FR-09–FR-15)" },
 ];
 
 function StatusCard({
@@ -59,6 +61,7 @@ export default function App() {
   const [demoUsers, setDemoUsers] = useState<DemoUser[]>([]);
   const [me, setMe] = useState<SessionUser | null>(null);
   const [screen, setScreen] = useState<Screen>("profile");
+  const [selectedDraftId, setSelectedDraftId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -90,7 +93,6 @@ export default function App() {
     }
   }
 
-  const active = SCREENS.find((s) => s.id === screen)!;
 
   return (
     <div className="mx-auto min-h-screen max-w-6xl px-4 py-6 sm:px-6">
@@ -103,7 +105,7 @@ export default function App() {
           </p>
         </div>
         <span className="rounded-full bg-amber-100 px-3 py-1 text-sm font-medium text-amber-900">
-          Hackathon MVP · profile slice live
+          Hackathon MVP · full flow live
         </span>
       </header>
 
@@ -221,11 +223,37 @@ export default function App() {
             <p className="mt-1">Sign in with a demo account above to upload your resume and confirm facts.</p>
           </section>
         )
+      ) : screen === "jobs" ? (
+        me ? (
+          <div className="mt-4">
+            <JobsPanel
+              userId={me.user.id}
+              profileConfirmed={me.confirmed}
+              onOpenProfile={() => setScreen("profile")}
+              onOpenReview={(draftId) => {
+                setSelectedDraftId(draftId);
+                setScreen("review");
+              }}
+            />
+          </div>
+        ) : (
+          <section className="mt-4 rounded-xl border border-dashed border-slate-300 bg-white p-6 text-slate-600">
+            <h2 className="text-lg font-semibold text-slate-900">Jobs &amp; matches</h2>
+            <p className="mt-1">Sign in with a demo account above to see matched jobs.</p>
+          </section>
+        )
+      ) : me ? (
+        <div className="mt-4">
+          <ReviewPanel
+            userId={me.user.id}
+            selectedDraftId={selectedDraftId}
+            onGoToJobs={() => setScreen("jobs")}
+          />
+        </div>
       ) : (
         <section className="mt-4 rounded-xl border border-dashed border-slate-300 bg-white p-6 text-slate-600">
-          <h2 className="text-lg font-semibold text-slate-900">{active.label}</h2>
-          <p className="mt-1">Next per the SRS §10 plan — {active.step}.</p>
-          {!me && <p className="mt-2 text-sm">Sign in with a demo account above to start.</p>}
+          <h2 className="text-lg font-semibold text-slate-900">Resume review</h2>
+          <p className="mt-1">Sign in with a demo account above to review resume drafts.</p>
         </section>
       )}
 
